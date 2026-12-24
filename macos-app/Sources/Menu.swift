@@ -68,7 +68,7 @@ extension AppDelegate {
     func refreshClocks(_ date: Date) {
         let focus = reminders.remaining(date)
         let home = reminders.homeText(state.homeMinutes, now: date)
-        let title = focus.isEmpty ? "" : " " + focus
+        let title = (supervisor.active ? " 监工" : "") + (focus.isEmpty ? "" : " " + focus)
         if status.button?.title != title { status.button?.title = title }
         status.button?.toolTip = home
         for i in clockItems {
@@ -86,6 +86,18 @@ extension AppDelegate {
         return m
     }
     func fullMenu(_ m: NSMenu = NSMenu()) -> NSMenu {
+        m.item("坐姿监工…") { $0.supervisor.show() }
+        if supervisor.stopping {
+            m.item("正在关闭相机…")
+        } else if supervisor.active {
+            m.item("暂停监工并关闭相机") { $0.supervisor.stop(.paused) }
+            m.item("重新校准坐姿") { $0.supervisor.show(); $0.supervisor.calibrate() }
+        } else if supervisor.previewing {
+            m.item("结束预览") { $0.supervisor.stop() }
+        } else {
+            m.item("预览提醒（不开相机）") { $0.supervisor.preview() }
+        }
+        m.divider()
         m.item("\(state.custom ? "毛孩子" : "糯米") · Lv.\(state.level)    今日陪敲 \(state.taps) 次")
         m.item("饱饱 \(state.fullness)    开心 \(state.joy)    体力 \(state.energy)")
         let home = m.item("")
@@ -136,6 +148,7 @@ extension AppDelegate {
         m.item("恢复默认边牧「糯米」", enabled: state.custom && !importing) {
             try? $0.stage.setPhoto(nil)
             $0.state.custom = false
+            $0.supervisor.refreshPhoto()
         }
         let appearance = m.group("体型与外观")
         for tier in SizeTier.allCases {
@@ -157,6 +170,7 @@ extension AppDelegate {
         let audio = m.group("声音")
         audio.item("静音", checked: state.muted) {
             $0.state.muted.toggle()
+            $0.supervisor.muted = $0.state.muted
             if $0.state.muted { $0.sound.stop() }
         }
         audio.item("仅静音打字声", checked: state.muteTyping) { $0.state.muteTyping.toggle() }

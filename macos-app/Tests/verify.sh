@@ -11,6 +11,12 @@ codesign --verify --deep --strict --verbose=2 "$app"
 test "$(lipo -archs "$exe")" = arm64
 otool -l "$exe" | grep -E 'minos 14\.0($|\.0$)'
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$contents/Info.plist"; }
+test "$(plist CFBundleName)" = PocketPaw
+test "$(plist CFBundleExecutable)" = PocketPaw
+test "$(plist CFBundleDisplayName)" = PocketPaw
+test "$(plist CFBundleShortVersionString)" = 2.0.0
+test "$(plist CFBundleVersion)" = 2
+test -n "$(plist NSCameraUsageDescription)"
 test "$(plist LSUIElement)" = true
 test "$(plist CFBundleIdentifier)" = com.pocketpaw.macos
 test "$(plist LSMinimumSystemVersion)" = 14.0
@@ -25,3 +31,5 @@ for name in 01-idle 02-hover-capsule 03-petting-happy 04-feed-ball 05-work-bongo
 done
 file "$tmp/qa/macos-09-mini-size.png" | grep "PNG image data, 472 x 472"
 file "$tmp/qa/macos-10-walk-cycle-strip.png" | grep "PNG image data, 4096 x 640"
+file "$tmp/qa/监工面板.png" | grep "PNG image data, 872 x 1172"
+file "$tmp/qa/提醒预览.png" | grep "PNG image data, 688 x 772"

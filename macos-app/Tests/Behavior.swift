@@ -73,6 +73,10 @@ struct Behavior {
         try checkWalking(state)
         try checkSound()
         try checkImmediateActions()
+        checkMonitorLifecycle()
+        if let fixture = ProcessInfo.processInfo.environment["ASTRONAUT_FIXTURE"] {
+            try checkVisionFixture(fixture)
+        }
         try checkTimerAfterWake()
         try checkWakeAndPointerRecovery()
 
@@ -411,6 +415,11 @@ struct Behavior {
         app.act(.sleep)
         precondition(view.scene.pose != .sleep)
         let menu = app.fullMenu()
+        guard menu.item(withTitle: "坐姿监工…")?.isEnabled == true,
+              menu.item(withTitle: "预览提醒（不开相机）")?.isEnabled == true else {
+            fputs("FAIL: missing supervision panel and camera-free preview actions\n", stderr)
+            exit(1)
+        }
         func choose(_ item: NSMenuItem) {
             precondition(NSApp.sendAction(item.action!, to: item.target, from: item))
             precondition(view.scene.capsule == 0.72)

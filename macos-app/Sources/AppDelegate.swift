@@ -1,6 +1,7 @@
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    lazy var supervisor = Supervisor(pet: self)
     let stage: PetStageView
     let panel: PetPanel
     let hooks = SystemHooks()
@@ -74,7 +75,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             )
         }
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspaceObservers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.supervisor.stop(.paused)
+            })
+        }
         startFrameTimer()
+        supervisor.show()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        supervisor.show()
+        return true
     }
 
     func startFrameTimer() {
@@ -87,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        supervisor.stop()
         let ws = NSWorkspace.shared.notificationCenter
         for observer in workspaceObservers { ws.removeObserver(observer) }
         workspaceObservers.removeAll()
@@ -119,6 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func prepareForSleep() {
+        supervisor.stop(.paused)
         wakeRetry?.cancel()
         sound.stop()
         // Invalidate delayed crunch/bounce callbacks still on the main queue.
@@ -184,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func poll(_ t: Double) {
+        supervisor.tick(t)
         let date = Date()
         state.resetDay(date)
         if state.working && hooks.trusted != trusted { syncMonitor() }
@@ -351,6 +366,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 try self.stage.setPhoto(result.get())
                 self.state.custom = true
+                self.supervisor.refreshPhoto()
                 self.persist(self.state)
                 self.motion.nap = false
                 self.motion.lastTouch = self.now

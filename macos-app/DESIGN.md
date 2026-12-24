@@ -1,30 +1,30 @@
-# 桌面电子边牧 · 纯原生 macOS 系统工具设计规范
+# PocketPaw · 纯原生 macOS 系统工具设计规范
 
-> 本文档为本机 Codex CLI 的唯一实现依据。目标：构建轻量、零打扰、真透明、不抢焦点的纯原生 macOS 菜单栏桌面宠物应用 `../桌面电子边牧.app`（支持 macOS 14.0+ / arm64），**严禁修改或删除父目录的 `电子边牧.html`、`assets/`、`scripts/` 或根目录 `最终视频清单.md`**。
+> 构建轻量、零打扰、真透明、不抢焦点的纯原生 macOS 菜单栏桌面宠物应用 `../dist/PocketPaw.app`（支持 macOS 14.0+ / arm64），**严禁修改或删除父目录的 `电子边牧.html`、`assets/`、`scripts/` 或根目录 `最终视频清单.md`**。
 
 ---
 
 ## 1. 应用包结构与构建规范
 
-- **工程目录**：`/Volumes/五花，爱吃肉/个人资料/video/30-电子宠物边牧/macos-app/`
-- **输出 `.app`**：`/Volumes/五花，爱吃肉/个人资料/video/30-电子宠物边牧/桌面电子边牧.app`
-- **可执行文件名**：`DesktopCollie`
-- **Bundle ID**：`com.xiami.desktop-collie`
-- **Display Name**：`桌面电子边牧`
+- **工程目录**：`macos-app/`
+- **输出 `.app`**：`dist/PocketPaw.app`
+- **可执行文件名**：`PocketPaw`
+- **Bundle ID**：`com.pocketpaw.macos`
+- **Display Name**：`PocketPaw`
 - **最低系统**：`LSMinimumSystemVersion = 14.0`
 - **菜单栏常驻**：`LSUIElement = true`（不占 Dock 图标）
 - **高分屏支持**：`NSHighResolutionCapable = true`
 - **构建脚本 `build.sh`**：
-  1. 在工程内创建独立临时目录 `$tmp` 存放编译缓存和中间文件。仅重建代码时，构建与行为测试可设置 `COLLIE_USE_BUNDLED_RESOURCES=1` 复用现有应用包的图片和图标。
+  1. 在工程内创建独立临时目录 `$tmp` 存放编译缓存和中间文件。仅重建代码时，构建与行为测试可设置 `POCKETPAW_USE_BUNDLED_RESOURCES=1` 复用现有应用包的图片和图标。
      ```bash
      swiftc -O -target arm64-apple-macosx14.0 -module-cache-path "$tmp/modules" \
        Sources/*.swift \
        -framework AppKit -framework CoreGraphics -framework QuartzCore \
        -framework AVFoundation -framework Vision -framework CoreImage -framework IOKit \
-       -o "$tmp/DesktopCollie"
-     mv -f "$tmp/DesktopCollie" "$APP_DIR/Contents/MacOS/DesktopCollie"
+       -o "$tmp/PocketPaw"
+     mv -f "$tmp/PocketPaw" "$APP_DIR/Contents/MacOS/PocketPaw"
      ```
-  2. 拷贝资源至 `桌面电子边牧.app/Contents/Resources/`：
+  2. 拷贝资源至 `dist/PocketPaw.app/Contents/Resources/`：
      - `../assets/cutout/idle.png` (`540×640`)
      - `../assets/cutout/happy.png` (`540×640`)
      - `../assets/cutout/eat.png` (`540×640`)
@@ -33,7 +33,7 @@
      - `../assets/cutout/paw.png` (`140×150`)
   3. 自动生成应用图标 `Contents/Resources/AppIcon.icns`：
      - 用一段临时 Swift 工具或 Python/CoreGraphics 脚本从 `../assets/raw/idle.jpg` 合成 `1024×1024` 暖燕麦圆角底图标（`#F6F1EA` 圆角矩形底 + 居中清晰展示边牧脸部），再通过 `sips` 生成完整 `iconset`（16/32/64/128/256/512 + `@2x`）并由 `iconutil -c icns` 输出为 `AppIcon.icns`（记得清理临时 iconset 目录）。
-  4. 写入 `Contents/Info.plist`（包含上述字段、`CFBundleIconFile = AppIcon`、`CFBundleShortVersionString = 1.0.0`、`CFBundleVersion = 1`）。
+  4. 写入 `Contents/Info.plist`（包含相机用途说明 NSCameraUsageDescription、上述字段、`CFBundleIconFile = AppIcon`、`CFBundleShortVersionString = 2.0.0`、`CFBundleVersion = 2`）。
   5. 执行本地 ad-hoc 签名：`codesign --force --deep --sign - "$APP_DIR"`。
 
 ---
@@ -42,15 +42,24 @@
 
 保持代码清晰、模块化、无第三方依赖：
 - `main.swift`：入口解析 `--qa-render <dir>` 参数（自检渲染模式），或正常启动 `NSApplication` + `AppDelegate`。
-- `Models.swift`：宠物状态、配饰、体型档位、提醒设置、`UserDefaults` 持久化（前缀 `desktop_collie_macos_`）。
+- `Models.swift`：宠物状态、配饰、体型档位、提醒设置、`UserDefaults` 持久化（前缀 `pocketpaw_macos_`）。
 - `SoundEngine.swift`：在后台串行队列按需合成并缓存内存 WAV，使用最多五个 `AVAudioPlayer` 重叠播放轻音效（撸狗暖音、戳鼻头啵声、冻干三段咔嚓、网球 Q 弹声、尖叫鸡魔性扫频、机械轴轻敲声、提醒/升级治愈和弦、夜灯开关咔哒）。支持总静音与「仅静音打字声」。睡眠时丢弃待播请求，异步停止播放器。
 - `PetPanel.swift`：`NSPanel` 子类（无边框、非激活、全透明、支持动态穿透与跨空间跟随）。
 - `PetStageView.swift`：核心渲染与物理/交互视图（`NSView` 子类，由主队列 60 Hz `DispatchSourceTimer` 驱动，菜单和交互操作同步更新场景；内部采用 **左上为原点** 的 `isFlipped = true` 或明确坐标转换，确保与 `540×640` 原图像素坐标系 1:1 锁定！）。**同时提供直接渲染指定场景状态到 `NSBitmapImageRep` 的方法，供 `--qa-render` 复用同一套绘制代码！**
 - `SystemHooks.swift`：全局按键节奏监听（`NSEvent.addGlobalMonitorForEvents(matching: .keyDown)` + 本地监听，**绝不读取/记录键入字符内容**）、`AXIsProcessTrusted()` 检测与系统设置跳转、IOKit 电池电量/充电状态轮询、喝水/下班/番茄倒计时调度器。
-- `CustomPetImporter.swift`：原生 `NSOpenPanel` 选图 + 后台 `VNGenerateForegroundInstanceMaskRequest` 毛发抠图与暖灰去溢（失败或不支持时自动回退奶油白圆框描边贴纸），输出 `540×640` 透明 PNG 至 `~/Library/Application Support/DesktopCollie/custom_pet.png`。
+- `CustomPetImporter.swift`：原生 `NSOpenPanel` 选图 + 后台 `VNGenerateForegroundInstanceMaskRequest` 毛发抠图与暖灰去溢（失败或不支持时自动回退奶油白圆框描边贴纸），输出 `540×640` 透明 PNG 至 `~/Library/Application Support/PocketPaw/custom_pet.png`。
 - `AppDelegate.swift`：菜单栏 `NSStatusItem` 图标与完整菜单构建、右键菜单同步、窗体位置记忆、桌面底边散步状态机、多模式联动。
 
 ---
+
+### 坐姿监工 2.0
+
+- 通过菜单栏或宠物右键打开监工面板。应用启动时显示面板，摄像头默认关闭。保留既有应用标识、宠物存档和照片路径。
+- `Camera.swift` 在用户点开启后申请视频权限。AVFoundation 采集与 Vision 人脸检测使用同一个串行队列，向主队列只传递头部测量值或错误。停止前取消待启动任务，等采集队列确认停止后才允许再次启动或预览。
+- `Posture.swift` 在约两秒稳定观测后取中位数，按相对脸宽、下移幅度、俯仰及侧倾判断偏离。跟踪中断时清除连续偏离时间。仅在本次监工中保留校准结果。
+- `Supervisor.swift` 管理授权、预览、正常运行、暂停及超时恢复。关窗继续监工，休眠或切换用户时暂停。今日统计与偏好在本机持久化，预览不计分。
+- `Dashboard.swift` 和 `ReminderOverlay.swift` 负责面板及非激活提醒。毛玻璃窗允许鼠标穿透，提醒卡可暂停，坐回原位或丢失识别后撤下。提醒复用宠物照片、动作和总静音。
+- `MonitorQA.swift` 输出监工面板和提醒预览，使用隔离偏好设置。测试使用模拟相机，不申请摄像头权限。
 
 ## 3. 透明悬浮窗体与“零打扰”交互细节
 
@@ -144,7 +153,7 @@
 4. **原生 Vision「换我家毛孩子」**
    - 菜单栏点击「换我家毛孩子照片…」打开 `NSOpenPanel`（支持 png/jpg/jpeg/heic/webp）；
    - 后台队列尝试 `VNGenerateForegroundInstanceMaskRequest` 抠图（保留毛发、清理底部阴影、暖灰/背景色边缘去溢），失败时自动退回奶油白圆框贴纸；
-   - 按 `540×640` 底部居中保存至 `~/Library/Application Support/DesktopCollie/custom_pet.png`，菜单栏支持一键「恢复默认边牧「糯米」」。
+   - 按 `540×640` 底部居中保存至 `~/Library/Application Support/PocketPaw/custom_pet.png`，菜单栏支持一键「恢复默认边牧「糯米」」。
 5. **顶部菜单栏（`NSStatusItem`）**
    - 使用简洁可爱的小爪子模板图标（`pawprint.fill` SF Symbol，fallback 自绘矢量爪印），点击弹出清爽分组菜单：
      - 标题状态行（`糯米 · Lv.1` / 今日陪敲数 / 饱饱·开心·体力 / 距下班时间）
@@ -158,7 +167,7 @@
      - `体型与外观` 子菜单（迷你 / 标准 / 大只、始终置顶、复位到右下角）
      - `声音` 子菜单（静音总开关、仅静音打字声）
      - 辅助功能状态项（仅在未授权时显示一键打开设置）
-     - `隐藏 / 显示桌宠`、`退出桌面电子边牧`
+     - `隐藏 / 显示桌宠`、`退出 PocketPaw`
 
 ---
 
@@ -212,7 +221,7 @@
 ---
 
 ## 8. 验收标准
-1. `build.sh` 一次编译 0 error，`../桌面电子边牧.app` 通过 `codesign --verify --deep --strict`。
-2. `../桌面电子边牧.app/Contents/MacOS/DesktopCollie --qa-render ../qa` 退出码 `0` 并产出全部 10 张 PNG（`macos-01`–`07` 为 `680×760` 或对应默认尺寸，`macos-08` 清晰展示侧身迈步，`macos-09` 为 `472×472`，`macos-10` 为 `4096×640`）。
+1. `build.sh` 一次编译 0 error，`../dist/PocketPaw.app` 通过 `codesign --verify --deep --strict`。
+2. `../dist/PocketPaw.app/Contents/MacOS/PocketPaw --qa-render ../qa` 退出码 `0` 并产出10 张桌宠 PNG 及 2 张监工 PNG（`macos-01`–`07` 为 `680×760` 或对应默认尺寸，`macos-08` 清晰展示侧身迈步，`macos-09` 为 `472×472`，`macos-10` 为 `4096×640`）。
 3. 自动化行为测试覆盖：4 档体型尺寸与解码兼容、陪打工保底尺寸、开启散步立即启动、连续对角抬脚与着地、透明命中、菜单悬停保护、隐藏正面配饰、停步恢复正面。
 4. 未修改父目录 `电子边牧.html`、`assets/cutout/{idle,happy,eat,curious,sleep,paw}.png` 或根目录 `最终视频清单.md`。

@@ -8,8 +8,12 @@ do {
             fputs("Usage: PocketPaw --qa-render <dir>\n", stderr)
             exit(64)
         }
+        _ = NSApplication.shared
         try renderQA(
             PetStageView(resources: resources), into: URL(fileURLWithPath: args[index + 1], isDirectory: true))
+        try MainActor.assumeIsolated {
+            try renderMonitorQA(into: URL(fileURLWithPath: args[index + 1], isDirectory: true))
+        }
     } else {
         let app = NSApplication.shared
         let delegate = try AppDelegate(stage: PetStageView(resources: resources))
