@@ -2,12 +2,22 @@ import AppKit
 
 // AppKit global coordinates throughout. Window Server lists frontmost windows first.
 struct DesktopWindow: Equatable {
+    enum Edge { case top, bottom, lounge }
+    let edge: Edge
+    var footY: CGFloat {
+        switch edge {
+        case .top: return rect.maxY
+        case .bottom: return rect.minY + 10
+        case .lounge: return rect.minY + 20
+        }
+    }
     let id: CGWindowID
     let rect: CGRect
     // Segments of a partly obscured window share the same physical origin.
     let sourceX: CGFloat
 
-    init(id: CGWindowID, rect: CGRect, sourceX: CGFloat? = nil) {
+    init(id: CGWindowID, rect: CGRect, sourceX: CGFloat? = nil, edge: Edge = .top) {
+        self.edge = edge
         self.id = id
         self.rect = rect
         self.sourceX = sourceX ?? rect.minX
@@ -38,15 +48,29 @@ struct DesktopWindow: Equatable {
         windows.contains { $0.rect.contains(screen.insetBy(dx: 2, dy: 2)) }
     }
 
-    static func ledges(_ windows: [DesktopWindow], in area: CGRect) -> [DesktopWindow] {
+    // Snow always belongs to the real top edge. Pets can also use the
+    // inside of a tall window without creating a snowbank over its controls.
+    static func ledges(_ windows: [DesktopWindow], in area: CGRect,
+                       petHeight: CGFloat? = nil) -> [DesktopWindow] {
         var result = [DesktopWindow]()
         var blockers = [CGRect]()
         for window in windows where window.rect.intersects(area) {
             let r = window.rect
             defer { blockers.append(r) }
-            guard r.maxY > area.minY + 16, r.maxY < area.maxY - 8 else { continue }
-            var spans = [r.intersection(area)]
-            for other in blockers where other.minY <= r.maxY && other.maxY >= r.maxY {
+            guard r.maxY > area.minY + 16 else { continue }
+            let visible = r.intersection(area)
+            let edge: Edge
+            if let height = petHeight, area.maxY - r.maxY < height + 8 {
+                guard visible.height >= height + 28 else { continue }
+                edge = visible.height >= area.height * 0.85 && visible.width >= area.width * 0.8
+                    ? .lounge : .bottom
+            } else {
+                guard r.maxY < area.maxY - 8 else { continue }
+                edge = .top
+            }
+            let y = DesktopWindow(id: window.id, rect: visible, edge: edge).footY
+            var spans = [visible]
+            for other in blockers where other.minY <= y && other.maxY >= y {
                 spans = spans.flatMap { span -> [CGRect] in
                     if other.maxX <= span.minX || other.minX >= span.maxX { return [span] }
                     var left = span, right = span
@@ -56,7 +80,7 @@ struct DesktopWindow: Equatable {
                     return [left, right].filter { $0.size.width > 36 }
                 }
             }
-            result += spans.map { DesktopWindow(id: window.id, rect: $0, sourceX: window.sourceX) }
+            result += spans.map { DesktopWindow(id: window.id, rect: $0, sourceX: window.sourceX, edge: edge) }
         }
         return result
     }
@@ -73,7 +97,11 @@ struct PlatformMotion {
     private var velocity = CGPoint.zero
     private var drop = 0.0
     private var retry = 0.0
+    // Only the visible pet needs to fit above the ledge. Keep the transparent
+    // part of its panel inside the display and lift the local drawing instead.
+    private(set) var rise: CGFloat = 0
     private(set) var parachute = false
+    var lounging: Bool { resting?.edge == .lounge }
     var airborne: Bool { falling != nil || launch != nil }
     var support: CGWindowID? { resting?.id }
     var lean: CGFloat { min(0.09, max(-0.09, velocity.x / 4000)) }
@@ -93,34 +121,52 @@ struct PlatformMotion {
     }
 
     func walkingArea(frame: CGRect, area: CGRect) -> CGRect {
-        guard let r = resting?.rect, let bounds = limits(r, frame: frame, area: area) else { return area }
-        return CGRect(x: bounds.lowerBound, y: r.maxY - 10,
+        guard let resting, let bounds = limits(resting.rect, frame: frame, area: area) else { return area }
+        return CGRect(x: bounds.lowerBound, y: resting.footY - 10 - rise,
                       width: bounds.upperBound - bounds.lowerBound + frame.width, height: frame.height + 10)
     }
 
-    mutating func step(frame: CGRect, area: CGRect, ledges: [DesktopWindow], dt: Double, canJump: Bool = true) -> CGPoint {
+    mutating func step(frame: CGRect, area: CGRect, ledges: [DesktopWindow], dt: Double,
+                       canJump: Bool = true, bodyHeight: CGFloat? = nil) -> CGPoint {
         guard area.width > frame.width, area.height > frame.height + 2 else { return frame.origin }
+        let top = area.maxY - min(frame.height, (bodyHeight ?? frame.height) + 16)
+        var point = advance(frame: frame.offsetBy(dx: 0, dy: rise), area: area, ledges: ledges,
+                            dt: dt, canJump: canJump, top: top)
+        rise = max(0, point.y + frame.height - area.maxY)
+        point.y -= rise
+        return point
+    }
+
+    private mutating func advance(frame: CGRect, area: CGRect, ledges: [DesktopWindow],
+                                  dt: Double, canJump: Bool, top: CGFloat) -> CGPoint {
         let floor = area.minY + 2
-        let top = area.maxY - frame.height
         let candidates = ledges.filter {
-            $0.rect.maxY - 8 <= top && limits($0.rect, frame: frame, area: area) != nil
+            $0.footY - 8 <= top && limits($0.rect, frame: frame, area: area) != nil
         }
         func clamp(_ x: CGFloat, _ range: ClosedRange<CGFloat>) -> CGFloat {
             min(range.upperBound, max(range.lowerBound, x))
         }
+        retry = max(0, retry - dt)
         if let old = resting {
-            if let current = candidates.first(where: {
+            let current = candidates.first {
                 let center = frame.midX + $0.sourceX - old.sourceX
                 return $0.id == old.id && ($0.rect.minX...$0.rect.maxX).contains(center)
-                    && abs($0.rect.maxY - old.rect.maxY) < 180
-            }), let range = limits(current.rect, frame: frame, area: area) {
+            }
+            // Keep the current segment when an occluder splits the same window.
+            // A newly frontmost window may take over once the pet is free.
+            let change = canJump && retry == 0 && candidates.first?.id != old.id
+            if !change, let current, (current.edge == .top) == (old.edge == .top),
+               let range = limits(current.rect, frame: frame, area: area) {
                 resting = current
                 let x = frame.minX + current.sourceX - old.sourceX
-                return CGPoint(x: clamp(x, range), y: current.rect.maxY - 8)
+                return CGPoint(x: clamp(x, range), y: current.footY - 8)
             }
-            release(velocity: .zero)
+            if canJump, retry == 0, let best = candidates.first, current != nil || best.footY > old.footY {
+                resting = nil
+            } else {
+                release(velocity: .zero)
+            }
         }
-        retry = max(0, retry - dt)
         if canJump && falling == nil && launch == nil && retry == 0, let best = candidates.first {
             target = best.id
             launch = frame.origin
@@ -133,7 +179,7 @@ struct PlatformMotion {
                 let t = min(1, elapsed / 0.62)
                 let ease = t * t * (3 - 2 * t)
                 let x = start.x + (clamp(start.x, range) - start.x) * ease
-                let y = start.y + (goal.rect.maxY - 8 - start.y) * ease + 58 * sin(.pi * t)
+                let y = start.y + (goal.footY - 8 - start.y) * ease + 58 * sin(.pi * t)
                 if t == 1 {
                     resting = goal
                     launch = nil
@@ -157,11 +203,11 @@ struct PlatformMotion {
         p.y = min(top, p.y + velocity.y * dt)
         drop += max(0, lastY - p.y)
         let hit = candidates.filter {
-            let y = $0.rect.maxY - 8
+            let y = $0.footY - 8
             return lastY >= y && p.y <= y && limits($0.rect, frame: frame, area: area)!.contains(p.x)
-        }.max { $0.rect.maxY < $1.rect.maxY }
+        }.max { $0.footY < $1.footY }
         if hit != nil || p.y <= floor {
-            p.y = hit.map { $0.rect.maxY - 8 } ?? floor
+            p.y = hit.map { $0.footY - 8 } ?? floor
             self = PlatformMotion()
             resting = hit
             retry = 3

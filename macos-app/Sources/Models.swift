@@ -163,13 +163,15 @@ struct Scene {
     var deskTop: CGFloat { windowSize.height - 114 }
     var deskOffset: CGPoint { CGPoint(x: windowSize.width / 2 - 170, y: deskTop - 266) }
     var keys: CGRect { keyboard.offsetBy(dx: deskOffset.x, dy: deskOffset.y) }
+    var perchRise: CGFloat = 0
     var bar: CGRect {
         let w = min(270, windowSize.width - 12)
-        return CGRect(x: (windowSize.width - w) / 2, y: work ? 6 : windowSize.height - 50, width: w, height: 44)
+        return CGRect(x: (windowSize.width - w) / 2, y: work ? 6 : windowSize.height - max(50, perchRise), width: w, height: 44)
     }
-    var ground: CGFloat { windowSize.height - 8 - 50 * capsule }
+    var ground: CGFloat { windowSize.height - 8 - max(perchRise, 50 * capsule) }
 
     var pose = Pose.idle
+    var asleep: Bool { pose == .sleep && night }
     var weather = Weather.off
     var snowball = false, parachute = false, airborne = false
     var snowBurst = 0.0, lean = 0.0

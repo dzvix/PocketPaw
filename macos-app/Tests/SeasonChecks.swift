@@ -41,6 +41,8 @@ extension Behavior {
         sky.update(20, area: sky.frame, ledges: [], walker: nil, spacing: 16)
         precondition(sky.contentView?.layer?.sublayers?.count == Weather.snow.count(width: 800, eco: true) + 1)
         try checkPlatforms()
+        try checkWindowWalk()
+        try checkWindowPoses()
         try checkAvoidance()
     }
 
@@ -75,6 +77,91 @@ extension Behavior {
     private static func unwrapScreen(_ panel: PetPanel) throws -> NSScreen {
         guard let screen = panel.screen ?? NSScreen.main else { throw CheckFailure("需要图形会话") }
         return screen
+    }
+
+    static func checkWindowWalk() throws {
+        let area = CGRect(x: -1200, y: 50, width: 1200, height: 800)
+        let large = DesktopWindow(id: 9, rect: CGRect(x: -1140, y: 100, width: 1100, height: 738))
+        let lower = DesktopWindow(id: 8, rect: CGRect(x: -830, y: 260, width: 750, height: 570))
+        let low = DesktopWindow(id: 7, rect: CGRect(x: -1150, y: 80, width: 670, height: 230))
+        for tier in SizeTier.allCases {
+            var frame = CGRect(origin: CGPoint(x: -900, y: 52), size: tier.size)
+            var physics = PlatformMotion()
+            func run(_ windows: [DesktopWindow], steps: Int = 90, canJump: Bool = true) {
+                let edges = DesktopWindow.ledges(windows, in: area, petHeight: tier.bodyHeight)
+                for _ in 0..<steps {
+                    frame.origin = physics.step(frame: frame, area: area, ledges: edges,
+                                                dt: 1.0 / 60, canJump: canJump, bodyHeight: tier.bodyHeight)
+                    precondition(area.contains(frame), "Transparent panel must remain on this display")
+                }
+            }
+            run([large])
+            precondition(physics.support == large.id && physics.lounging)
+            precondition(frame.minY > large.rect.minY && frame.minY < large.rect.minY + 30)
+            precondition(DesktopWindow.ledges([large], in: area).first?.rect.maxY == large.rect.maxY)
+            let moved = DesktopWindow(id: large.id, rect: large.rect.offsetBy(dx: 22, dy: -12))
+            let origin = frame.origin
+            run([moved], steps: 1)
+            precondition(frame.minX == origin.x + 22 && frame.minY == origin.y - 12)
+            run([lower, moved], canJump: false)
+            precondition(physics.support == large.id)
+            run([lower, moved])
+            precondition(physics.support == lower.id && !physics.lounging && frame.minY >= lower.rect.minY)
+            run([low, lower])
+            precondition(physics.support == low.id && frame.minY + 8 == low.rect.maxY)
+            let top = area.maxY - tier.bodyHeight - 12
+            let high = DesktopWindow(id: 5, rect: CGRect(x: -1170, y: 110, width: 1080, height: top - 110))
+            run([high, low])
+            precondition(physics.support == high.id && physics.rise > 0)
+            var scene = Scene(tier: tier)
+            scene.perchRise = physics.rise
+            precondition(abs(frame.maxY - scene.ground - top) < 0.01 && scene.ground >= tier.bodyHeight)
+            scene.capsule = 1
+            precondition(scene.ground < scene.bar.minY && scene.bar.maxY <= frame.height)
+            precondition(physics.walkingArea(frame: frame, area: area).minY + 2 == frame.minY)
+            run([], steps: 360)
+            precondition(physics.support == nil && physics.rise == 0 && frame.minY == area.minY + 2)
+        }
+    }
+
+    static func checkWindowPoses() throws {
+        var state = PetState()
+        state.allowDesktopWalk = true
+        state.windowWalk = true
+        let view = try PetStageView(resources: resources)
+        let app = AppDelegate(stage: view, state: state, persist: { _ in })
+        defer { NSStatusBar.system.removeStatusItem(app.status) }
+        let parent = NSView(frame: view.bounds)
+        parent.addSubview(view)
+        let area = try unwrapScreen(app.panel).visibleFrame
+        var frame = app.panel.frame
+        func settle(_ rect: CGRect, at t: Double) {
+            app.environment.scanWindows = { [.init(id: 55, rect: rect)] }
+            app.environment.update(t, pet: app.panel, state: state, walking: false)
+            for _ in 0..<60 {
+                frame.origin = app.physics.step(frame: frame, area: area, ledges: app.environment.platforms,
+                                                dt: 1.0 / 60, bodyHeight: state.size.bodyHeight)
+            }
+            app.motion.lastTouch = t - 5
+            app.refreshScene(at: t)
+        }
+        settle(area.insetBy(dx: 10, dy: 10), at: 10)
+        precondition(view.scene.pose == .sleep && !view.scene.asleep && !app.motion.nap)
+        app.refreshScene(at: 10.1, capsule: 1)
+        precondition(view.scene.pose == .idle && view.scene.capsule == 1)
+        app.motion.nap = true
+        app.refreshScene(at: 10.2, capsule: 0)
+        precondition(view.scene.asleep)
+        app.motion.nap = false
+        settle(area.insetBy(dx: 10, dy: 150), at: 20)
+        app.refreshScene(at: 20.1, capsule: 1)
+        let scene = view.scene
+        precondition(scene.perchRise > 0)
+        for point in [CGPoint(x: 364, y: 299).applying(scene.photoTransform),
+                      CGPoint(x: scene.bar.midX, y: scene.bar.midY)] {
+            precondition(view.hitTest(view.convert(point, to: parent)) === view)
+        }
+        precondition(view.hitTest(view.convert(CGPoint(x: 3, y: 3), to: parent)) == nil)
     }
 
     static func checkPlatforms() throws {

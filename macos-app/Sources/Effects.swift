@@ -13,7 +13,7 @@ extension Canvas {
     func effects(_ s: Scene) {
         let width = s.windowSize.width
         let floor = s.work ? s.deskTop : s.ground
-        if s.pose == .sleep {
+        if s.asleep {
             for i in 0...2 {
                 let p = (s.time / 3 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
                 layer {

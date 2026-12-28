@@ -394,8 +394,8 @@ final class PetStageView: NSView {
                     g.shadow()
                     g.box(bar, 22, 0xFFFCF6, 0.91)
                 }
-                let icons = ["🥩", s.weather == .snow ? "❄️" : "🎾", "💻", s.pose == .sleep ? "☀️" : "🌙", "🎩"]
-                let tips = ["喂冻干", s.weather == .snow ? "扔雪球" : "扔网球", s.work ? "收工" : "陪打工", s.pose == .sleep ? "叫醒" : "打盹", "装扮"]
+                let icons = ["🥩", s.weather == .snow ? "❄️" : "🎾", "💻", s.asleep ? "☀️" : "🌙", "🎩"]
+                let tips = ["喂冻干", s.weather == .snow ? "扔雪球" : "扔网球", s.work ? "收工" : "陪打工", s.asleep ? "叫醒" : "打盹", "装扮"]
                 for i in 0..<5 {
                     let width = bar.width / 5
                     let x = bar.minX + (CGFloat(i) + 0.5) * width

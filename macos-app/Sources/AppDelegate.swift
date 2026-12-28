@@ -270,7 +270,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             notices.removeAll()
             return
         }
-        environment.update(t, pet: panel, state: state, walking: motion.walk != nil)
+        environment.update(t, pet: panel, state: state, walking: motion.walk != nil,
+                           perchRise: physics.rise)
         if environment.suppressed {
             if panel.alphaValue != 0 {
                 panel.alphaValue = 0
@@ -310,7 +311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let wasFlying = physics.airborne
             let point = physics.step(frame: before, area: area, ledges: environment.platforms,
                                      dt: dt, canJump: !motion.nap && !busy && opacity == 0
-                                         && t >= max(motion.ball + 2.2, motion.feed + 1.14, motion.bubbleEnd))
+                                         && t >= max(motion.ball + 2.2, motion.feed + 1.14, motion.bubbleEnd),
+                                     bodyHeight: state.size.bodyHeight)
             if point != before.origin {
                 panel.setFrameOrigin(point)
                 if let x = motion.walk?.positionX { motion.walk?.positionX = x + point.x - before.minX }
@@ -337,6 +339,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Recover the fractional distance lost when AppKit aligns the window.
         if let x = motion.walk?.positionX { frame.offset = x - panel.frame.minX }
         frame.capsule = capsule ?? stage.scene.capsule
+        if state.onWindows && !state.working {
+            frame.perchRise = physics.rise
+            if physics.lounging && frame.pose == .idle && !frame.custom && frame.capsule == 0
+                && frame.bubble.isEmpty && frame.ball == 0 && !stage.pressed && t - motion.lastTouch > 1 {
+                frame.pose = .sleep
+            }
+        }
         if state.onWindows && !state.working && (physics.airborne || stage.draggingPet) {
             frame.airborne = true
             frame.capsule = 0

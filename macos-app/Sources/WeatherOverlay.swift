@@ -139,7 +139,7 @@ final class DesktopEnvironment {
         nextSeasonCheck = 0
     }
 
-    func update(_ t: Double, pet: PetPanel, state: PetState, walking: Bool) {
+    func update(_ t: Double, pet: PetPanel, state: PetState, walking: Bool, perchRise: CGFloat = 0) {
         let avoid = state.avoidFullscreen == true
         if lastChoice != state.climate || t >= nextSeasonCheck {
             weather = state.climate.current
@@ -169,9 +169,11 @@ final class DesktopEnvironment {
                     continue
                 }
                 let area = screen.visibleFrame
-                let edges = DesktopWindow.ledges(windows, in: area)
-                if onPetScreen { platforms = edges }
+                if onPetScreen && state.onWindows {
+                    platforms = DesktopWindow.ledges(windows, in: area, petHeight: state.size.bodyHeight)
+                }
                 guard weather != .off else { continue }
+                let edges = weather == .snow ? DesktopWindow.ledges(windows, in: area) : []
                 let sky: WeatherPanel
                 if let existing = skies[key]?.sky, existing.frame == screen.frame,
                    existing.weather == weather, existing.eco == state.eco {
@@ -187,7 +189,8 @@ final class DesktopEnvironment {
             skies = next
         }
         for surface in skies.values {
-            let walker = walking && current == surface.sky.frame ? pet.frame : nil
+            let walker = walking && current == surface.sky.frame
+                ? pet.frame.offsetBy(dx: 0, dy: perchRise) : nil
             surface.sky.update(t, area: surface.area, ledges: surface.ledges,
                                walker: walker, spacing: max(12, Gait.stride * state.size.photoScale / 2))
         }
