@@ -70,6 +70,7 @@ struct Behavior {
             state.working = false
             precondition(state.windowSize == tier.size)
         }
+        try checkSeasons()
         try checkWalking(state)
         try checkSound()
         try checkImmediateActions()
@@ -420,6 +421,13 @@ struct Behavior {
             fputs("FAIL: missing supervision panel and camera-free preview actions\n", stderr)
             exit(1)
         }
+        for title in ["四季天气", "窗口散步", "省电模式", "全屏时隐藏桌宠和天气"] {
+            let parent = ["省电模式", "全屏时隐藏桌宠和天气"].contains(title)
+                ? menu.item(withTitle: "四季天气")?.submenu : menu
+            guard parent?.item(withTitle: title)?.isEnabled == true else {
+                throw CheckFailure("缺少可用菜单 " + title)
+            }
+        }
         func choose(_ item: NSMenuItem) {
             precondition(NSApp.sendAction(item.action!, to: item.target, from: item))
             precondition(view.scene.capsule == 0.72)
@@ -437,6 +445,23 @@ struct Behavior {
         precondition(view.scene.wear.isEmpty && view.scene.pose == .sleep)
         choose(app.fullMenu().item(withTitle: "叫醒")!)
         precondition(view.scene.pose != .sleep)
+        let weather = menu.item(withTitle: "四季天气")!.submenu!
+        for choice in Weather.allCases {
+            choose(weather.item(withTitle: choice.title)!)
+            precondition(view.scene.weather == choice.current)
+        }
+        choose(weather.item(withTitle: "省电模式")!)
+        precondition(app.state.eco)
+        choose(weather.item(withTitle: "全屏时隐藏桌宠和天气")!)
+        precondition(app.state.avoidFullscreen == true)
+        choose(menu.item(withTitle: "快速互动")!.submenu!.item(withTitle: "❄️ 扔雪球")!)
+        precondition(app.motion.snowball)
+        app.toggleWalk(windows: true)
+        precondition(app.state.onWindows && app.state.allowDesktopWalk)
+        app.toggleWalk()
+        precondition(app.state.allowDesktopWalk && !app.state.onWindows)
+        app.toggleWalk()
+        precondition(!app.state.allowDesktopWalk)
     }
 
     static func checkTimerAfterWake() throws {
@@ -470,6 +495,12 @@ struct Behavior {
         app.prepareForSleep()
         precondition(app.motion.ball == -10 && app.motion.feed == -10)
         app.startFrameTimer()
+        app.suspendDesktop(for: NSWorkspace.sessionDidResignActiveNotification)
+        app.applicationDidChangeScreenParameters(Notification(name: NSApplication.didChangeScreenParametersNotification))
+        app.resumeDesktop(after: NSWorkspace.willSleepNotification)
+        precondition(app.suspended)
+        app.resumeDesktop(after: NSWorkspace.sessionDidResignActiveNotification)
+        precondition(!app.suspended)
         app.recoverAfterWake()
         overdueReminder()
         precondition(entered.wait(timeout: .now() + 2) == .success)

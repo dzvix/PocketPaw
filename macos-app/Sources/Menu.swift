@@ -107,11 +107,24 @@ extension AppDelegate {
         refreshClocks(Date())
         m.divider()
         m.item("陪我打工（全局拍键盘）", checked: state.working) { $0.act(.work) }
-        m.item("桌面底边散步", checked: state.allowDesktopWalk) { $0.toggleWalk() }
+        m.item("桌面底边散步", checked: state.allowDesktopWalk && !state.onWindows) { $0.toggleWalk() }
+        m.item("窗口散步", checked: state.onWindows) { $0.toggleWalk(windows: true) }
+        let climate = m.group("四季天气")
+        for weather in Weather.allCases {
+            climate.item(weather.title, checked: weather == state.climate) {
+                $0.state.weather = weather
+            }
+        }
+        climate.divider()
+        climate.item("省电模式", checked: state.eco) { $0.togglePower() }
+        climate.item("全屏时隐藏桌宠和天气", checked: state.avoidFullscreen == true) {
+            $0.state.avoidFullscreen = $0.state.avoidFullscreen != true
+        }
         m.item(motion.nap ? "叫醒" : "哄睡") { $0.act(.sleep) }
         _ = m.group("装扮", dressMenu())
         let play = m.group("快速互动")
         play.item("🥩 喂冻干") { $0.act(.feed) }
+        play.item("❄️ 扔雪球") { $0.act(.snowball) }
         play.item("🎾 扔网球") { $0.act(.ball) }
         play.item("🐤 捏尖叫鸡") { $0.act(.chicken) }
         let schedule = m.group("专注与提醒")
@@ -165,6 +178,7 @@ extension AppDelegate {
         }
         appearance.item("复位到右下角") {
             $0.state.origin = nil
+            $0.physics = PlatformMotion()
             $0.panel.place(nil)
         }
         let audio = m.group("声音")
@@ -180,6 +194,7 @@ extension AppDelegate {
         m.divider()
         m.item(panel.isVisible ? "隐藏桌宠" : "显示桌宠") {
             if $0.panel.isVisible {
+                $0.environment.hide()
                 $0.panel.orderOut(nil)
             } else {
                 $0.panel.orderFrontRegardless()

@@ -10,6 +10,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var state: PetState
     let persist: (PetState) -> Void
     var motion = Motion()
+    let environment = DesktopEnvironment()
+    var physics = PlatformMotion()
+    private var pauses = Set<Notification.Name>()
+    var suspended: Bool { !pauses.isEmpty }
     var reminders = Reminders()
     var notices = [(String, Bool)]()
     var importing = false
@@ -63,23 +67,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.prepareForSleep()
             }
         )
-        for name in [
-            NSWorkspace.didWakeNotification,
-            NSWorkspace.screensDidWakeNotification,
-            NSWorkspace.sessionDidBecomeActiveNotification,
-            NSWorkspace.activeSpaceDidChangeNotification,
-        ] {
-            workspaceObservers.append(
-                ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                    self?.recoverAfterWake()
-                }
-            )
-        }
-        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            workspaceObservers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        let pairs = [
+            (NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification),
+            (NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification),
+            (NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification),
+        ]
+        for (pause, resume) in pairs {
+            workspaceObservers.append(ws.addObserver(forName: resume, object: nil, queue: .main) { [weak self] _ in
+                self?.resumeDesktop(after: pause)
+            })
+            if pause == NSWorkspace.willSleepNotification { continue }
+            workspaceObservers.append(ws.addObserver(forName: pause, object: nil, queue: .main) { [weak self] _ in
+                self?.suspendDesktop(for: pause)
                 self?.supervisor.stop(.paused)
             })
         }
+        workspaceObservers.append(ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                 object: nil, queue: .main) { [weak self] _ in
+            self?.recoverAfterWake()
+        })
         startFrameTimer()
         supervisor.show()
     }
@@ -92,13 +98,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func startFrameTimer() {
         guard timer == nil else { return }
         let source = DispatchSource.makeTimerSource(queue: .main)
-        source.schedule(deadline: .now(), repeating: 1.0 / 60, leeway: .milliseconds(1))
+        source.schedule(deadline: .now(), repeating: 1.0 / (state.eco ? 30 : 60), leeway: .milliseconds(1))
         source.setEventHandler { [weak self] in self?.tick() }
         timer = source
         source.activate()
     }
 
+    func togglePower() {
+        state.savePower = !state.eco
+        if let timer {
+            timer.schedule(deadline: .now(), repeating: 1.0 / (state.eco ? 30 : 60), leeway: .milliseconds(1))
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        environment.hide()
         supervisor.stop()
         let ws = NSWorkspace.shared.notificationCenter
         for observer in workspaceObservers { ws.removeObserver(observer) }
@@ -131,7 +145,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func suspendDesktop(for reason: Notification.Name) {
+        pauses.insert(reason)
+        wakeRetry?.cancel()
+        environment.hide()
+        physics = PlatformMotion()
+    }
+
     func prepareForSleep() {
+        suspendDesktop(for: NSWorkspace.willSleepNotification)
         supervisor.stop(.paused)
         wakeRetry?.cancel()
         sound.stop()
@@ -155,7 +177,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = stage.updatePointer(t, forceSync: true)
     }
 
+    func resumeDesktop(after reason: Notification.Name) {
+        pauses.remove(reason)
+        recoverAfterWake()
+    }
+
     func recoverAfterWake() {
+        guard !suspended else { return }
+        environment.hide()
+        physics = PlatformMotion()
         wakeRetry?.cancel()
         menuOpen = false
         stage.resetPointerState()
@@ -178,9 +208,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hooks.monitor(state.working) { [weak self] in self?.act(.tap) }
     }
 
-    func toggleWalk() {
+    func toggleWalk(windows: Bool = false) {
         let wasWorking = state.working
+        physics = PlatformMotion()
+        if windows != state.onWindows { state.allowDesktopWalk = false }
         motion.toggleWalk(now, state: &state)
+        state.windowWalk = windows && state.allowDesktopWalk
         if wasWorking && !state.working {
             syncMonitor()
             panel.resize(for: state)
@@ -225,7 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func tick() {
+    func tick() {
         let t = now
         let dt = min(0.08, max(0, t - lastFrame))
         lastFrame = t
@@ -233,10 +266,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             lastPoll = t
             poll(t)
         }
-        guard panel.isVisible else {
+        guard panel.isVisible && !suspended else {
             notices.removeAll()
             return
         }
+        environment.update(t, pet: panel, state: state, walking: motion.walk != nil)
+        if environment.suppressed {
+            if panel.alphaValue != 0 {
+                panel.alphaValue = 0
+                panel.ignoresMouseEvents = true
+                stage.resetPointerState()
+            }
+            // Keep one copy of each reminder to deliver when full screen ends.
+            if notices.count > 1 {
+                var seen = Set<String>()
+                notices = notices.filter { seen.insert($0.0).inserted }
+            }
+            return
+        }
+        if panel.alphaValue == 0 { panel.alphaValue = 1 }
         let opacity = stage.updatePointer(t)
         let busy = stage.pressed || stage.hovered || menuOpen
         if busy { motion.lastTouch = t }
@@ -256,9 +304,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sound.play(.chime, state)
         }
         if t - motion.lastTouch >= 90 && !state.working && !state.allowDesktopWalk { motion.nap = true }
+        var area = panel.screen?.visibleFrame ?? .zero
+        if state.onWindows && !state.working && !stage.pressed && !menuOpen {
+            let before = panel.frame
+            let wasFlying = physics.airborne
+            let point = physics.step(frame: before, area: area, ledges: environment.platforms,
+                                     dt: dt, canJump: !motion.nap && !busy && opacity == 0
+                                         && t >= max(motion.ball + 2.2, motion.feed + 1.14, motion.bubbleEnd))
+            if point != before.origin {
+                panel.setFrameOrigin(point)
+                if let x = motion.walk?.positionX { motion.walk?.positionX = x + point.x - before.minX }
+                motion.walk?.startY = point.y
+            }
+            if wasFlying && !physics.airborne {
+                motion.jump = t - 0.29
+                motion.nextWalk = t + 0.35
+                state.origin = panel.frame.origin
+            }
+            area = physics.walkingArea(frame: panel.frame, area: area)
+        }
         if let point = motion.advanceWalk(
-            t, state: state, busy: busy || opacity > 0, frame: panel.frame,
-            area: panel.screen?.visibleFrame ?? .zero, dt: dt
+            t, state: state, busy: busy || opacity > 0 || physics.airborne, frame: panel.frame,
+            area: area, dt: dt
         ) {
             panel.setFrameOrigin(point)
         }
@@ -270,6 +337,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Recover the fractional distance lost when AppKit aligns the window.
         if let x = motion.walk?.positionX { frame.offset = x - panel.frame.minX }
         frame.capsule = capsule ?? stage.scene.capsule
+        if state.onWindows && !state.working && (physics.airborne || stage.draggingPet) {
+            frame.airborne = true
+            frame.capsule = 0
+            frame.parachute = physics.parachute && !stage.draggingPet
+            frame.lean = stage.draggingPet ? min(0.10, max(-0.10, stage.releaseVelocity.x / 7000)) : physics.lean
+            if !motion.nap && frame.ball == 0 && frame.food == 0 {
+                frame.pose = .walk
+                frame.wear = []
+                frame.walkPhase = (t * 1.85).truncatingRemainder(dividingBy: 1)
+                frame.lift = 3 + frame.gait.bob
+            }
+        }
         stage.scene = frame
     }
 
@@ -302,7 +381,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self, self.motion.feed == t else { return }
                 self.sound.play(.crunch, self.state)
             }
-        case .ball:
+        case .ball, .snowball:
+            motion.snowball = action == .snowball
             motion.ball = t
             gain(3, joy: 8)
             for delay in [0.0, 0.495, 0.99, 1.65] {
@@ -316,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             motion.chicken = t
             sound.play(.squeak, state)
         case .work:
+            physics = PlatformMotion()
             state.working.toggle()
             panel.resize(for: state)
             syncMonitor()
@@ -345,7 +426,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .moved:
             panel.place(panel.frame.origin)
             state.origin = panel.frame.origin
-            motion.jump = t - 0.24
+            if state.onWindows && !state.working {
+                physics.release(velocity: stage.releaseVelocity)
+            } else {
+                motion.jump = t - 0.24
+            }
         }
         refreshScene(at: now)
         persist(state)

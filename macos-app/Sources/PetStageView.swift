@@ -37,6 +37,12 @@ final class PetStageView: NSView {
     private var down: CGPoint?
     private var previous = CGPoint.zero, anchor = CGPoint.zero
     private var path = 0.0, lastRub = -100.0
+    private var sampledAt = 0.0
+    private var velocity = CGPoint.zero
+    var releaseVelocity: CGPoint {
+        ProcessInfo.processInfo.systemUptime - sampledAt < 0.12 ? velocity : .zero
+    }
+    var draggingPet: Bool { dragging }
     private var head = false, dragging = false, rubbing = false
     private(set) var hovered = false
     private var lastHover = -100.0
@@ -145,13 +151,13 @@ final class PetStageView: NSView {
         button = shortcut(p)
         hovered = !suppressWalkHover(at: t, cursor: cursor) && (body(p) || button != nil)
         if hovered { lastHover = t }
-        let target = t - lastHover < 1.4 && !dragging ? 1.0 : 0.0
+        let target = t - lastHover < 1.4 && !dragging && !scene.airborne ? 1.0 : 0.0
         return max(0, min(1, scene.capsule + (target > 0 ? 0.12 : -0.09)))
     }
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if let i = shortcut(p) {
-            onAction?(actions[i])
+            onAction?(i == 1 && scene.weather == .snow ? .snowball : actions[i])
             return
         }
         if scene.work && scene.keys.contains(p) {
@@ -161,6 +167,8 @@ final class PetStageView: NSView {
         guard body(p) else { return }
         down = NSEvent.mouseLocation
         previous = NSEvent.mouseLocation
+        sampledAt = ProcessInfo.processInfo.systemUptime
+        velocity = .zero
         anchor = window!.frame.origin
         head = p.applying(scene.photoTransform.inverted()).y < 365
         path = 0
@@ -170,6 +178,10 @@ final class PetStageView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let start = down else { return }
         let p = NSEvent.mouseLocation
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = max(0.004, now - sampledAt)
+        velocity = CGPoint(x: (p.x - previous.x) / dt, y: (p.y - previous.y) / dt)
+        sampledAt = now
         path += hypot(p.x - previous.x, p.y - previous.y)
         previous = p
         let dx = p.x - start.x
@@ -209,6 +221,49 @@ final class PetStageView: NSView {
             g.gradient(stage, scene.night ? 0x201F31 : 0xB1D1E1, scene.night ? 0x644033 : 0xF9DFCA, diagonal: true)
             c.translateBy(x: (size.width - scene.windowSize.width) / 2, y: size.height - scene.windowSize.height)
             c.clip(to: CGRect(origin: .zero, size: scene.windowSize))
+            paint(g)
+        }
+    }
+
+    func seasonSnapshot() throws -> Data {
+        let size = CGSize(width: 520, height: 380)
+        let s = scene
+        return try renderBitmap(size) { g in
+            let colors: (Int, Int)
+            switch s.weather {
+            case .blossom: colors = (0x8BB6BA, 0xFEEDD9)
+            case .firefly: colors = (0x15243C, 0x346660)
+            case .leaf: colors = (0xAC8A79, 0xFFDB98)
+            case .rain: colors = (0x39506C, 0x8FABAF)
+            default: colors = (0x516F9A, 0xCDDFED)
+            }
+            g.gradient(CGRect(origin: .zero, size: size), colors.0, colors.1, diagonal: true)
+            for i in 0..<s.weather.count(width: size.width, eco: false) {
+                let particle = WeatherParticle(index: i, weather: s.weather)
+                let point = particle.sample(s.time, in: size)
+                g.layer {
+                    g.c.translateBy(x: point.position.x, y: point.position.y)
+                    g.c.rotate(by: point.angle)
+                    g.c.scaleBy(x: particle.side / 20, y: particle.side / 20)
+                    g.c.setAlpha(point.alpha)
+                    g.mote(s.weather, variant: particle.variant)
+                }
+            }
+            if s.weather == .snow {
+                var track = SnowTrack()
+                if s.pose.walking {
+                    for x in stride(from: 30, to: 205, by: 22) {
+                        track.step(x: CGFloat(x), at: s.time - 1, spacing: 15)
+                    }
+                }
+                g.layer {
+                    g.c.translateBy(x: 0, y: size.height - 20)
+                    g.bank(width: size.width, depth: 14, track: track, time: s.time)
+                }
+            }
+            g.c.translateBy(x: (size.width - s.windowSize.width) / 2,
+                            y: size.height - s.windowSize.height - (s.parachute ? 40 : 0))
+            g.c.clip(to: CGRect(origin: .zero, size: s.windowSize))
             paint(g)
         }
     }
@@ -272,7 +327,8 @@ final class PetStageView: NSView {
             g.c.drawRadialGradient(
                 glow, startCenter: center, startRadius: 4, endCenter: center, endRadius: 167, options: [])
         }
-        if !s.work {
+        if s.parachute { g.canopy(s) }
+        if !s.work && !s.airborne {
             for i in 1...9 {
                 let k = s.tier.bodyHeight / 280
                 g.oval(centerX + s.offset, s.ground - 3, (95 + CGFloat(i) * 3) * k, (3 + CGFloat(i)) * k, ink, 0.018)
@@ -320,6 +376,7 @@ final class PetStageView: NSView {
                 }
             }
         }
+        g.seasonalDetails(s)
         g.effects(s)
         if !s.bubble.isEmpty {
             g.layer {
@@ -337,8 +394,8 @@ final class PetStageView: NSView {
                     g.shadow()
                     g.box(bar, 22, 0xFFFCF6, 0.91)
                 }
-                let icons = ["🥩", "🎾", "💻", s.pose == .sleep ? "☀️" : "🌙", "🎩"]
-                let tips = ["喂冻干", "扔网球", s.work ? "收工" : "陪打工", s.pose == .sleep ? "叫醒" : "打盹", "装扮"]
+                let icons = ["🥩", s.weather == .snow ? "❄️" : "🎾", "💻", s.pose == .sleep ? "☀️" : "🌙", "🎩"]
+                let tips = ["喂冻干", s.weather == .snow ? "扔雪球" : "扔网球", s.work ? "收工" : "陪打工", s.pose == .sleep ? "叫醒" : "打盹", "装扮"]
                 for i in 0..<5 {
                     let width = bar.width / 5
                     let x = bar.minX + (CGFloat(i) + 0.5) * width

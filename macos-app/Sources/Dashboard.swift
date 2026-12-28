@@ -118,7 +118,7 @@ struct Dashboard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 5) {
                     Image(systemName: "pawprint.fill")
-                    Text("\(model.name)  /  坐姿监工  2.0")
+                    Text("\(model.name)  /  坐姿监工  2.3")
                 }.font(.system(size: 12, weight: .semibold)).foregroundStyle(clay)
                 Text(headline).font(.system(size: 27, weight: .heavy, design: .rounded))
                 Text(detail).font(.system(size: 13)).foregroundStyle(coffee.opacity(0.78)).lineSpacing(3)

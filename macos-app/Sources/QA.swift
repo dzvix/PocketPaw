@@ -52,5 +52,34 @@ func renderQA(_ view: PetStageView, into dir: URL) throws {
         $0.bubble = "在呢，随时待命！"
         $0.capsule = 1
     }
+    let original = view.scene
+    defer { view.scene = original }
+    for weather in [Weather.snow, .blossom, .firefly, .leaf, .rain] {
+        var s = Scene(tier: .regular)
+        s.time = 11
+        s.weather = weather
+        if weather == .snow {
+            s.pose = .walk
+            s.walkPhase = 0.15
+            s.lift = s.gait.bob
+        }
+        view.scene = s
+        try view.seasonSnapshot().write(to: dir.appendingPathComponent("season-" + weather.rawValue + ".png"))
+    }
+    var action = Scene(tier: .regular)
+    action.airborne = true
+    action.parachute = true
+    action.pose = .walk
+    action.walkPhase = 0.29
+    view.scene = action
+    try view.seasonSnapshot().write(to: dir.appendingPathComponent("season-parachute.png"))
+    var motion = Motion()
+    motion.ball = 10
+    motion.snowball = true
+    var state = PetState()
+    state.size = .regular
+    state.weather = .snow
+    view.scene = motion.frame(10.84, state, dark: false)
+    try view.seasonSnapshot().write(to: dir.appendingPathComponent("season-snowball.png"))
     try view.walkStrip().write(to: dir.appendingPathComponent("macos-10-walk-cycle-strip.png"))
 }

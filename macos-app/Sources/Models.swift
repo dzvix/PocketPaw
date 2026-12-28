@@ -56,6 +56,50 @@ enum SizeTier: String, Codable, CaseIterable {
     }
 }
 
+enum Weather: String, Codable, CaseIterable {
+    case off, automatic, blossom, firefly, leaf, snow, rain
+
+    var title: String {
+        switch self {
+        case .off: return "关闭天气"
+        case .automatic: return "跟随季节"
+        case .blossom: return "春 · 樱花"
+        case .firefly: return "夏 · 萤火虫"
+        case .leaf: return "秋 · 落叶"
+        case .snow: return "冬 · 飘雪"
+        case .rain: return "雨天"
+        }
+    }
+
+    func resolved(month: Int) -> Weather {
+        guard self == .automatic else { return self }
+        switch month {
+        case 3...5: return .blossom
+        case 6...8: return .firefly
+        case 9...11: return .leaf
+        default: return .snow
+        }
+    }
+
+    var current: Weather {
+        guard self == .automatic else { return self }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return resolved(month: calendar.component(.month, from: Date()))
+    }
+
+    func count(width: CGFloat, eco: Bool) -> Int {
+        let density: CGFloat
+        switch self {
+        case .snow, .rain: density = 116
+        case .firefly: density = 29
+        case .blossom, .leaf: density = 44
+        default: return 0
+        }
+        return min(240, max(6, Int(density * width / 1440))) / (eco ? 2 : 1)
+    }
+}
+
 struct PetState: Codable {
     private static let key = "pocketpaw_macos_state"
     var size = SizeTier.compact
@@ -63,6 +107,14 @@ struct PetState: Codable {
     var origin: CGPoint?
     var alwaysOnTop = true
     var allowDesktopWalk = false
+    // Optional keys allow the synthesized decoder to load pre-2.3 saves.
+    var weather: Weather?
+    var windowWalk: Bool?
+    var savePower: Bool?
+    var avoidFullscreen: Bool?
+    var climate: Weather { weather ?? .off }
+    var onWindows: Bool { windowWalk == true }
+    var eco: Bool { savePower == true }
     var working = false
     var muted = false
     var muteTyping = false
@@ -103,7 +155,7 @@ struct PetState: Codable {
     }
 }
 
-enum Action { case feed, ball, work, sleep, dress, chicken, tap, click, rub, moved, menu }
+enum Action { case feed, ball, snowball, work, sleep, dress, chicken, tap, click, rub, moved, menu }
 
 struct Scene {
     var tier = SizeTier.compact
@@ -118,6 +170,9 @@ struct Scene {
     var ground: CGFloat { windowSize.height - 8 - 50 * capsule }
 
     var pose = Pose.idle
+    var weather = Weather.off
+    var snowball = false, parachute = false, airborne = false
+    var snowBurst = 0.0, lean = 0.0
     var walkPhase = 0.0
     var gait: Gait { Gait(phase: walkPhase, scale: tier.photoScale) }
     var wear = Set<Accessory>()
@@ -150,8 +205,21 @@ struct Scene {
         let tailRoom: CGFloat = pose == .curious && !custom ? -35 * scale : 0
         let x = windowSize.width / 2 + offset + (mirrored ? -tailRoom : tailRoom)
         return CGAffineTransform(translationX: x, y: (work ? deskTop : ground) - lift)
+            .rotated(by: lean)
             .scaledBy(x: scale * sx * (mirrored ? -1 : 1), y: scale * sy)
             .translatedBy(x: -270 - shift, y: work ? -446 : -605)
+    }
+    var snowballCenter: CGPoint {
+        let edge = windowSize.width - 21
+        let floor = (work ? deskTop : ground) - 19
+        if ball < 0.6 {
+            let p = ball / 0.6
+            let x = windowSize.width * 0.67
+            return CGPoint(x: x + (edge - x) * p, y: floor - abs(sin(p * 2 * .pi)) * min(105, floor - 25))
+        }
+        let p = (ball - 0.6) / 0.4
+        return CGPoint(x: edge + (mouth.x - edge) * p,
+                       y: floor + (mouth.y - floor) * p - 216 * p * (1 - p))
     }
     var mouth: CGPoint {
         CGPoint(x: custom ? 270 : 344, y: 311).applying(transform)

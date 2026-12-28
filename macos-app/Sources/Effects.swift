@@ -59,7 +59,11 @@ extension Canvas {
             let t = s.ball
             var x: CGFloat
             var y: CGFloat
-            if t < 0.6 {
+            if s.snowball {
+                let center = s.snowballCenter
+                x = center.x
+                y = center.y
+            } else if t < 0.6 {
                 let p = t / 0.6
                 x = 43 + (width - 96) * p
                 y = floor - 24 - abs(sin(p * 2 * .pi)) * min(floor - 50, 166 - 95 * p)
@@ -70,6 +74,17 @@ extension Canvas {
             }
             layer {
                 rotate(720 * t, x, y)
+                if s.snowball {
+                    shadow(5, 2)
+                    oval(x, y, 16, 16, 0x9CC8E8)
+                    oval(x - 1, y - 2, 15, 14, 0xE3F5FF)
+                    oval(x - 4, y - 5, 10, 9, 0xFFFFFF)
+                    for i in 0..<8 {
+                        let a = Double(i) * 2.4
+                        oval(x + 11 * cos(a), y + 11 * sin(a), 1.6, 1.6, 0xC0E1F8)
+                    }
+                    return
+                }
                 oval(x, y, 18, 18, 0x82A520)
                 oval(x - 1, y - 2, 16, 16, 0xC1DE3F)
                 for sign: CGFloat in [-1, 1] {
@@ -80,6 +95,7 @@ extension Canvas {
                 }
             }
         }
+        snowSplash(m.x, m.y, s.snowBurst)
         if s.chicken > 0 {
             layer {
                 c.translateBy(x: 54, y: floor - 60)

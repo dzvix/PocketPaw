@@ -33,7 +33,7 @@
      - `../assets/cutout/paw.png` (`140×150`)
   3. 自动生成应用图标 `Contents/Resources/AppIcon.icns`：
      - 用一段临时 Swift 工具或 Python/CoreGraphics 脚本从 `../assets/raw/idle.jpg` 合成 `1024×1024` 暖燕麦圆角底图标（`#F6F1EA` 圆角矩形底 + 居中清晰展示边牧脸部），再通过 `sips` 生成完整 `iconset`（16/32/64/128/256/512 + `@2x`）并由 `iconutil -c icns` 输出为 `AppIcon.icns`（记得清理临时 iconset 目录）。
-  4. 写入 `Contents/Info.plist`（包含相机用途说明 NSCameraUsageDescription、上述字段、`CFBundleIconFile = AppIcon`、`CFBundleShortVersionString = 2.0.0`、`CFBundleVersion = 2`）。
+  4. 写入 `Contents/Info.plist`（包含相机用途说明 NSCameraUsageDescription、上述字段、`CFBundleIconFile = AppIcon`、`CFBundleShortVersionString = 2.3.0`、`CFBundleVersion = 3`）。
   5. 执行本地 ad-hoc 签名：`codesign --force --deep --sign - "$APP_DIR"`。
 
 ---
@@ -225,3 +225,12 @@
 2. `../dist/PocketPaw.app/Contents/MacOS/PocketPaw --qa-render ../qa` 退出码 `0` 并产出10 张桌宠 PNG 及 2 张监工 PNG（`macos-01`–`07` 为 `680×760` 或对应默认尺寸，`macos-08` 清晰展示侧身迈步，`macos-09` 为 `472×472`，`macos-10` 为 `4096×640`）。
 3. 自动化行为测试覆盖：4 档体型尺寸与解码兼容、陪打工保底尺寸、开启散步立即启动、连续对角抬脚与着地、透明命中、菜单悬停保护、隐藏正面配饰、停步恢复正面。
 4. 未修改父目录 `电子边牧.html`、`assets/cutout/{idle,happy,eat,curious,sleep,paw}.png` 或根目录 `最终视频清单.md`。
+
+
+## 9. 四季、冬日与窗口散步（2.1–2.3）
+
+- 沿用 2.0 的 Bundle ID、照片与 UserDefaults。新增选项均可缺省。内置姿态、步态、自定义照片和声音引擎共用，不添加音乐。
+- `Platforms.swift` 只在需要时读取可见普通窗口的几何信息。按主屏顶部将 Quartz 坐标转换为 AppKit 全局坐标，逐屏裁切并扣除被前方窗口覆盖的顶边。面板底部到脚底保留 8 pt，移动范围为可用区域。没有合适的顶边时回到底边。窗口行走模式接管拖放，普通模式仍记忆自由位置。
+- `WeatherOverlay.swift` 按屏幕创建不激活、完全穿透的透明面板，复用 Core Animation 粒子图层与小尺寸纹理。天气关停时释放图层。省电模式将主计时器从 60 Hz 调为 30 Hz，减少粒子，降低天气及窗口采样频率。
+- `Seasons.swift` 提供季节粒子、雪层、爪印与降落伞绘制。季节随本地公历月份自动切换，雨天手选。默认边牧使用头顶装饰，自定义照片保留原图。
+- `--qa-render` 保留原有十张桌宠图与两张监工图，另输出七张 `season-*.png`（1040 × 760）。这些是固定场景，实际窗口层级、Space 及多屏拖放需在图形会话中验证。

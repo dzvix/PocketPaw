@@ -10,11 +10,13 @@ struct Motion {
     var happyEnd = 0.0, curiousEnd = 0.0, nextTilt = 0.0
     var jump = -10.0, rub = -10.0, hearts = -10.0
     var feed = -10.0, ball = -10.0, chicken = -10.0
+    var snowball = false
     var left = -10.0, right = -10.0
     var clicks = [Double]()
 
     mutating func toggleWalk(_ t: Double, state: inout PetState) {
         state.allowDesktopWalk.toggle()
+        state.windowWalk = false
         lastTouch = t
         guard state.allowDesktopWalk else {
             stopWalk(t)
@@ -84,6 +86,7 @@ struct Motion {
         var s = Scene(tier: state.size)
         s.time = t
         s.custom = state.custom
+        s.weather = state.climate.current
         if let walk {
             s.pose = .walk
             s.walkPhase = walk.phase(for: state.size)
@@ -114,6 +117,8 @@ struct Motion {
         s.food = progress(feed, 1.14)
         s.ball = progress(ball, 1.65)
         s.hearts = progress(hearts, 1.6)
+        s.snowball = snowball && s.ball > 0
+        if snowball { s.snowBurst = progress(ball + 1.55, 0.62) }
         if s.food > 0 || s.ball > 0.85 {
             s.pose = .eat
         } else if s.chicken > 0 {
@@ -123,7 +128,18 @@ struct Motion {
         } else if t < curiousEnd {
             s.pose = .curious
         }
-        if s.ball > 0 { s.offset = 22 * sin(s.ball * .pi) * sin((s.ball - 0.3) * 4) }
+        if s.ball > 0 && !s.snowball { s.offset = 22 * sin(s.ball * .pi) * sin((s.ball - 0.3) * 4) }
+        if s.snowball && !s.work && s.food == 0 && s.ball < 0.75 {
+            let reach = min(48, (s.windowSize.width - 540 * s.tier.photoScale) / 2 - 3)
+            let p = s.ball / 0.75
+            s.pose = .walk
+            s.wear = []
+            s.offset = reach * (p - 1)
+            s.walkPhase = (reach * p / (Gait.stride * s.tier.photoScale)).truncatingRemainder(dividingBy: 1)
+            s.lift = s.gait.bob
+        } else if s.snowBurst > 0 && !s.work {
+            s.lean = sin(26 * s.snowBurst) * 0.05 * (1 - s.snowBurst)
+        }
         let j = progress(jump, 0.46)
         s.lift += max(0, sin(j * 4.6)) * 12
         s.squash = 0.085 * sin(24 * (t - rub)) * exp(-5 * (t - rub)) - sin(j * 2 * .pi) * 0.035

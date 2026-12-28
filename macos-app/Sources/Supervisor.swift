@@ -61,7 +61,7 @@ final class Supervisor: ObservableObject {
             let panel = NSWindow(contentRect: NSRect(origin: .zero, size: Dashboard.size),
                                  styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                                  backing: .buffered, defer: false)
-            panel.title = "PocketPaw 2.0 · 坐姿监工"
+            panel.title = "PocketPaw 2.3 · 坐姿监工"
             panel.titlebarAppearsTransparent = true
             panel.titleVisibility = .hidden
             panel.isMovableByWindowBackground = true
