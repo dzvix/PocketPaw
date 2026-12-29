@@ -55,7 +55,7 @@ extension Canvas {
                 }
             }
         }
-        if s.ball > 0 {
+        if s.ball > 0 && !(s.snowball && s.ball > 0.85 && !s.work && s.food == 0) {
             let t = s.ball
             var x: CGFloat
             var y: CGFloat
@@ -95,7 +95,8 @@ extension Canvas {
                 }
             }
         }
-        snowSplash(m.x, m.y, s.snowBurst)
+        let crown = CGPoint(x: 341, y: 123).applying(s.transform)
+        snowSplash(crown.x, crown.y, s.snowBurst)
         if s.chicken > 0 {
             layer {
                 c.translateBy(x: 54, y: floor - 60)

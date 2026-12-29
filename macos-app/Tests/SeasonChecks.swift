@@ -40,6 +40,7 @@ extension Behavior {
         precondition(sky.ignoresMouseEvents && !sky.canBecomeKey && !sky.canBecomeMain)
         sky.update(20, area: sky.frame, ledges: [], walker: nil, spacing: 16)
         precondition(sky.contentView?.layer?.sublayers?.count == Weather.snow.count(width: 800, eco: true) + 1)
+        try checkSnowInteraction()
         try checkPlatforms()
         try checkWindowWalk()
         try checkWindowPoses()
@@ -213,5 +214,99 @@ extension Behavior {
         precondition(snow.prints.count <= 48 && snow.prints.count > 1)
         snow.expire(at: 100)
         precondition(snow.prints.isEmpty)
+    }
+}
+
+extension Behavior {
+    static func checkSnowInteraction() throws {
+        var failures = [String]()
+        var state = PetState()
+        state.weather = .snow
+        state.muted = true
+        var m = Motion()
+        m.snowball = true
+        m.ball = 10
+        let frames = (0...150).map { m.frame(10 + Double($0)/60, state, dark: false) }
+        if zip(frames, frames.dropFirst()).contains(where: { abs($1.offset - $0.offset) > 8 }) {
+            failures.append("teleport")
+        }
+        let chase = frames.filter { $0.snowball && $0.ball < 0.85 }
+        if zip(chase, chase.dropFirst()).contains(where: { $1.snowballCenter.x < $0.snowballCenter.x - 0.01 }) {
+            failures.append("reverse ball")
+        }
+        if (frames.map { abs($0.lean) }.max() ?? 0) < 0.10 { failures.append("weak shake") }
+        // walk_body.png ends at x=496 on the nose (rows 430...449).
+        for tier in SizeTier.allCases {
+            var dog = state
+            dog.size = tier
+            var chaseMotion = Motion()
+            chaseMotion.snowball = true
+            chaseMotion.ball = 10
+            var previous: CGFloat = 0
+            for tick in 1...168 {
+                let scene = chaseMotion.frame(10 + Double(tick) / 120, dog, dark: false)
+                let nose = CGPoint(x: 497, y: 440).applying(scene.transform).x
+                let ball = scene.snowballCenter.x
+                if !scene.pose.walking || ball - nose < 12 || (tick <= 48 && ball - nose < 27.99)
+                    || ball + 16 > scene.windowSize.width || ball < previous {
+                    failures.append("snowball clearance \(tier) tick \(tick) gap \(ball - nose)")
+                    break
+                }
+                previous = ball
+            }
+        }
+        func snowPixels(_ scene: Scene) -> Int {
+            let c = CGContext(data: nil, width: 540, height: 640, bitsPerComponent: 8,
+                              bytesPerRow: 2160, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.concatenate(scene.transform.inverted())
+            Canvas(c: c).seasonalDetails(scene)
+            let p = c.data!.assumingMemoryBound(to: UInt8.self)
+            return (0..<(540*640)).reduce(0) { $0 + (p[4*$1+3] > 128 ? 1 : 0) }
+        }
+        if snowPixels(frames[0]) == 0 || snowPixels(m.frame(14, state, dark: false)) != 0 ||
+            snowPixels(m.frame(21, state, dark: false)) == 0 { failures.append("snow cooldown") }
+        m.rub = 22
+        precondition(snowPixels(m.frame(22.35, state, dark: false)) == 0)
+        m.rub = 22.4
+        if snowPixels(m.frame(22.4, state, dark: false)) != 0 {
+            failures.append("repeated petting restored snow")
+        }
+        let view = try PetStageView(resources: resources)
+        let app = AppDelegate(stage: view, state: state, persist: { _ in })
+        defer { NSStatusBar.system.removeStatusItem(app.status) }
+        app.panel.contentView = view
+        view.frame.size = state.windowSize
+        view.onAction = { [weak app] action in app?.act(action) }
+        app.refreshScene(at: app.now, capsule: 1)
+        let bar = view.scene.bar
+        let point = CGPoint(x: bar.minX + bar.width * 0.38, y: bar.maxY - 2)
+        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(point, to: nil),
+                                       modifierFlags: [], timestamp: app.now, windowNumber: app.panel.windowNumber,
+                                       context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        view.mouseDown(with: event)
+        if !app.motion.snowball || view.scene.capsule != 0 { failures.append("floating bar") }
+        app.refreshScene(at: app.motion.ball + 0.5)
+        let hover = view.updatePointer(app.motion.ball + 0.5, screenPoint: app.panel.convertPoint(
+            toScreen: view.convert(CGPoint(x: 320, y: 410).applying(view.scene.transform), to: nil)))
+        if hover != 0 { failures.append("bar reopened during chase") }
+        let area = CGRect(x: 0, y: 0, width: 900, height: 800)
+        let ledge = DesktopWindow(id: 8, rect: CGRect(x: 120, y: 40, width: 670, height: 305))
+        var frame = CGRect(origin: CGPoint(x: 250, y: 2), size: state.size.size)
+        app.state.windowWalk = true
+        app.state.allowDesktopWalk = true
+        app.motion = Motion()
+        var peak: CGFloat = 0
+        var sideWalk = false
+        for i in 0..<60 {
+            frame.origin = app.physics.step(frame: frame, area: area, ledges: [ledge], dt: 1/60)
+            peak = max(peak, frame.minY)
+            app.refreshScene(at: 22 + Double(i)/60)
+            if app.physics.airborne && view.scene.pose.walking { sideWalk = true }
+        }
+        if sideWalk || abs(frame.minX - 250) < 48 || peak <= frame.minY + 12 {
+            failures.append("vertical walk")
+        }
+        if !failures.isEmpty { throw CheckFailure(failures.joined(separator: ", ")) }
     }
 }

@@ -148,6 +148,12 @@ final class PetStageView: NSView {
         } else if w.ignoresMouseEvents != ignore {
             w.ignoresMouseEvents = ignore
         }
+        if scene.snowball || scene.snowBurst > 0 {
+            hovered = false
+            button = nil
+            lastHover = -100
+            return 0
+        }
         button = shortcut(p)
         hovered = !suppressWalkHover(at: t, cursor: cursor) && (body(p) || button != nil)
         if hovered { lastHover = t }
@@ -157,7 +163,9 @@ final class PetStageView: NSView {
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if let i = shortcut(p) {
-            onAction?(i == 1 && scene.weather == .snow ? .snowball : actions[i])
+            let action: Action = i == 1 && scene.weather == .snow ? .snowball : actions[i]
+            if action == .snowball { resetPointerState() }
+            onAction?(action)
             return
         }
         if scene.work && scene.keys.contains(p) {

@@ -142,7 +142,7 @@ extension Canvas {
     }
 
     func seasonalDetails(_ s: Scene) {
-        guard !s.work, !s.airborne, !s.pose.walking, s.pose != .sleep else { return }
+        guard !s.work, !s.airborne, (!s.pose.walking || s.snowball), s.pose != .sleep else { return }
         if !s.custom && !s.wear.contains(.hat) && s.pose != .curious {
             layer {
                 c.concatenate(s.transform)
@@ -153,10 +153,14 @@ extension Canvas {
                     oval(339, 149, 115, 23, 0xFFE276)
                     oval(309, 97, 23, 6, 0xFFE9A7)
                     line([320, 107, 314, 121], 0xFFFAEA, 4)
-                } else if s.weather == .snow {
-                    oval(327, 122, 49, 12, 0xBBD6EB)
-                    oval(324, 118, 48, 12, 0xF3FBFF)
-                    oval(309, 111, 20, 10, 0xFFFFFF)
+                } else if s.weather == .snow && s.snowCover > 0 {
+                    // Alpha ridge at y=117...124 in the three seated photos.
+                    let x: CGFloat = s.pose.walking ? 411 : 342
+                    let y: CGFloat = s.pose.walking ? 346 : (s.pose == .eat ? 124 : 125)
+                    c.setAlpha(s.snowCover)
+                    oval(x, y + 3, 39, 10, 0xC3DDEF)
+                    oval(x, y, 38, 10, 0xF3FBFF)
+                    oval(x - 9, y - 6, 19, 8, 0xFFFFFF)
                 }
             }
         }

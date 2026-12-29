@@ -352,10 +352,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             frame.parachute = physics.parachute && !stage.draggingPet
             frame.lean = stage.draggingPet ? min(0.10, max(-0.10, stage.releaseVelocity.x / 7000)) : physics.lean
             if !motion.nap && frame.ball == 0 && frame.food == 0 {
-                frame.pose = .walk
+                frame.pose = frame.parachute ? .happy : .idle
                 frame.wear = []
-                frame.walkPhase = (t * 1.85).truncatingRemainder(dividingBy: 1)
-                frame.lift = 3 + frame.gait.bob
+                frame.squash = physics.compression
             }
         }
         stage.scene = frame

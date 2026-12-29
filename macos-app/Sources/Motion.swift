@@ -11,6 +11,7 @@ struct Motion {
     var jump = -10.0, rub = -10.0, hearts = -10.0
     var feed = -10.0, ball = -10.0, chicken = -10.0
     var snowball = false
+    var lastShake = -100.0
     var left = -10.0, right = -10.0
     var clicks = [Double]()
 
@@ -118,7 +119,15 @@ struct Motion {
         s.ball = progress(ball, 1.65)
         s.hearts = progress(hearts, 1.6)
         s.snowball = snowball && s.ball > 0
-        if snowball { s.snowBurst = progress(ball + 1.55, 0.62) }
+        if snowball {
+            s.snowBurst = progress(ball + 1.55, 0.62)
+            if t >= ball + 1.55 { lastShake = max(lastShake, ball + 1.55) }
+        }
+        // Only a burst starts a visible shedding animation. A second rub
+        // extends the clean interval without replaying the initial white cap.
+        let shedding = max(0, 1 - (t - lastShake) * 7)
+        let regrowth = max(0, min(1, (t - max(lastShake, rub) - 5) / 2))
+        s.snowCover = max(shedding, regrowth)
         if s.food > 0 || s.ball > 0.85 {
             s.pose = .eat
         } else if s.chicken > 0 {
@@ -129,16 +138,23 @@ struct Motion {
             s.pose = .curious
         }
         if s.ball > 0 && !s.snowball { s.offset = 22 * sin(s.ball * .pi) * sin((s.ball - 0.3) * 4) }
-        if s.snowball && !s.work && s.food == 0 && s.ball < 0.75 {
-            let reach = min(48, (s.windowSize.width - 540 * s.tier.photoScale) / 2 - 3)
-            let p = s.ball / 0.75
-            s.pose = .walk
-            s.wear = []
-            s.offset = reach * (p - 1)
-            s.walkPhase = (reach * p / (Gait.stride * s.tier.photoScale)).truncatingRemainder(dividingBy: 1)
-            s.lift = s.gait.bob
-        } else if s.snowBurst > 0 && !s.work {
-            s.lean = sin(26 * s.snowBurst) * 0.05 * (1 - s.snowBurst)
+        if s.snowball && !s.work && s.food == 0 {
+            let reach = s.chaseReach
+            if s.ball <= 0.85 {
+                let p = s.ball / 0.85
+                s.pose = .walk
+                s.wear = []
+                s.offset = reach * p
+                s.walkPhase = (s.offset / (Gait.stride * s.tier.photoScale)).truncatingRemainder(dividingBy: 1)
+                s.lift = s.gait.bob
+            } else {
+                let p = (s.ball - 0.85) / 0.15
+                s.offset = reach * (1 - p * p * (3 - 2 * p))
+            }
+        }
+        if s.snowBurst > 0 && !s.work {
+            s.lean = sin(22 * s.snowBurst) * 0.15 * (1 - s.snowBurst)
+            if s.ball == 0 { s.pose = .happy }
         }
         let j = progress(jump, 0.46)
         s.lift += max(0, sin(j * 4.6)) * 12

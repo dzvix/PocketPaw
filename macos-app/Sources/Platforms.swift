@@ -101,6 +101,9 @@ struct PlatformMotion {
     // part of its panel inside the display and lift the local drawing instead.
     private(set) var rise: CGFloat = 0
     private(set) var parachute = false
+    var compression: CGFloat {
+        launch != nil && elapsed < 0.12 ? 0.10 * sin(.pi * elapsed / 0.12) : 0
+    }
     var lounging: Bool { resting?.edge == .lounge }
     var airborne: Bool { falling != nil || launch != nil }
     var support: CGWindowID? { resting?.id }
@@ -176,10 +179,14 @@ struct PlatformMotion {
             if let goal = candidates.first(where: { $0.id == target }),
                let range = limits(goal.rect, frame: frame, area: area) {
                 elapsed += dt
-                let t = min(1, elapsed / 0.62)
-                let ease = t * t * (3 - 2 * t)
-                let x = start.x + (clamp(start.x, range) - start.x) * ease
-                let y = start.y + (goal.footY - 8 - start.y) * ease + 58 * sin(.pi * t)
+                let t = min(1, max(0, (elapsed - 0.12) / 0.68))
+                let middle = (range.lowerBound + range.upperBound) / 2
+                let direction: CGFloat = start.x < middle ? 1 : -1
+                let landing = clamp(start.x + direction * 108, range)
+                let x = start.x + (landing - start.x) * t
+                let dy = goal.footY - 8 - start.y
+                let arc = max(58, abs(dy) * 0.45 + 25)
+                let y = start.y + dy * t + 4 * arc * t * (1 - t)
                 if t == 1 {
                     resting = goal
                     launch = nil

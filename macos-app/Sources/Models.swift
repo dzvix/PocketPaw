@@ -174,7 +174,7 @@ struct Scene {
     var asleep: Bool { pose == .sleep && night }
     var weather = Weather.off
     var snowball = false, parachute = false, airborne = false
-    var snowBurst = 0.0, lean = 0.0
+    var snowBurst = 0.0, lean = 0.0, snowCover = 1.0
     var walkPhase = 0.0
     var gait: Gait { Gait(phase: walkPhase, scale: tier.photoScale) }
     var wear = Set<Accessory>()
@@ -211,17 +211,22 @@ struct Scene {
             .scaledBy(x: scale * sx * (mirrored ? -1 : 1), y: scale * sy)
             .translatedBy(x: -270 - shift, y: work ? -446 : -605)
     }
+    // walk_body ends at column 496. Reserve room for a 16 pt radius
+    // beyond the nose and one point of padding at the panel edge.
+    private var walkingNoseX: CGFloat { windowSize.width / 2 + (497 - 270) * tier.photoScale }
+    var chaseReach: CGFloat {
+        min(48, windowSize.width - walkingNoseX - 33)
+    }
     var snowballCenter: CGPoint {
-        let edge = windowSize.width - 21
-        let floor = (work ? deskTop : ground) - 19
-        if ball < 0.6 {
-            let p = ball / 0.6
-            let x = windowSize.width * 0.67
-            return CGPoint(x: x + (edge - x) * p, y: floor - abs(sin(p * 2 * .pi)) * min(105, floor - 25))
-        }
-        let p = (ball - 0.6) / 0.4
-        return CGPoint(x: edge + (mouth.x - edge) * p,
-                       y: floor + (mouth.y - floor) * p - 216 * p * (1 - p))
+        let floor = (work ? deskTop : ground) - 18
+        let p = min(1, ball / 0.85)
+        // Leave 12 pt of daylight at launch. The last bounce meets the nose.
+        let x = walkingNoseX + 16 + 12
+        let end = walkingNoseX + chaseReach + 16
+        let bounce = abs(sin(p * 2 * .pi)) * (1 - p) * 100
+        let meet = max(0, (p - 0.75) * 4)
+        return CGPoint(x: x + (end - x) * (1 - pow(1 - p, 2)),
+                       y: floor - bounce - (151 * tier.photoScale - 18) * meet * meet)
     }
     var mouth: CGPoint {
         CGPoint(x: custom ? 270 : 344, y: 311).applying(transform)
